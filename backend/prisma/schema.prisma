@@ -1,0 +1,119 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum StaffRole {
+  BARISTA
+  OWNER
+}
+
+model Customer {
+  id           String   @id @default(uuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+
+  punchCards  PunchCard[]
+  stamps      Stamp[]
+  redemptions Redemption[]
+}
+
+model Store {
+  id        String   @id @default(uuid())
+  name      String
+  address   String?
+  createdAt DateTime @default(now())
+
+  staff           Staff[]
+  loyaltyPrograms LoyaltyProgram[]
+  stamps          Stamp[]
+  redemptions     Redemption[]
+}
+
+model Staff {
+  id        String    @id @default(uuid())
+  storeId   String
+  store     Store     @relation(fields: [storeId], references: [id])
+  name      String
+  role      StaffRole @default(BARISTA)
+  // Hashed PIN, not stored in plaintext. Staff log in with storeId + PIN.
+  pinHash   String
+  createdAt DateTime  @default(now())
+
+  stamps      Stamp[]
+  redemptions Redemption[]
+
+  @@index([storeId])
+}
+
+model LoyaltyProgram {
+  id                String   @id @default(uuid())
+  storeId           String
+  store             Store    @relation(fields: [storeId], references: [id])
+  // Number of stamps a customer collects before the *next* coffee is free.
+  // MVP default: buy 9, 10th is free.
+  stampsRequired    Int      @default(9)
+  rewardDescription String   @default("Free coffee")
+  active            Boolean  @default(true)
+  createdAt         DateTime @default(now())
+
+  punchCards PunchCard[]
+
+  @@index([storeId, active])
+}
+
+model PunchCard {
+  id            String         @id @default(uuid())
+  customerId    String
+  customer      Customer       @relation(fields: [customerId], references: [id])
+  programId     String
+  program       LoyaltyProgram @relation(fields: [programId], references: [id])
+  currentStamps Int            @default(0)
+  // Increments every time this card is redeemed, so redemption history
+  // survives instead of being overwritten.
+  cycleNumber   Int            @default(1)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  stamps Stamp[]
+
+  @@unique([customerId, programId])
+}
+
+model Stamp {
+  id          String    @id @default(uuid())
+  customerId  String
+  customer    Customer  @relation(fields: [customerId], references: [id])
+  storeId     String
+  store       Store     @relation(fields: [storeId], references: [id])
+  staffId     String
+  staff       Staff     @relation(fields: [staffId], references: [id])
+  punchCardId String
+  punchCard   PunchCard @relation(fields: [punchCardId], references: [id])
+  // Client-supplied key so a double-tap / network retry can never grant two
+  // stamps for the same purchase.
+  idempotencyKey String @unique
+  createdAt      DateTime @default(now())
+
+  @@index([customerId, storeId, createdAt])
+}
+
+model Redemption {
+  id         String   @id @default(uuid())
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id])
+  storeId    String
+  store      Store    @relation(fields: [storeId], references: [id])
+  staffId    String
+  staff      Staff    @relation(fields: [staffId], references: [id])
+  stampsUsed Int
+  redeemedAt DateTime @default(now())
+
+  @@index([customerId, storeId])
+}
